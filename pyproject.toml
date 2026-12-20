@@ -1,0 +1,61 @@
+[project]
+name = "fedstatru"
+version = "0.1.0"
+authors = [{name = "Denis Krylov"}]
+description = "Unofficial Python client for Fedstat (ЕМИСС) returning Polars tables"
+readme = "PYPI.md"
+keywords = ["fedstat", "ЕМИСС", "SDMX", "Polars"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Typing :: Typed",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
+license = "MIT"
+license-files = ["LICENSE", "tests/fixtures/LICENSE.md"]
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28",
+    "polars>=1.0; python_version < '3.15'",
+    "polars>=2.0; python_version >= '3.15'",
+]
+
+[project.urls]
+Homepage = "https://github.com/DenchPokepon/fedstatru"
+Repository = "https://github.com/DenchPokepon/fedstatru"
+Issues = "https://github.com/DenchPokepon/fedstatru/issues"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+extend-exclude = [".tmp"]
+
+[tool.uv.build-backend]
+source-include = [
+    "README.md",
+    "README.ru.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "docs/from-fedstatAPIr.md",
+    "docs/reliability.md",
+    "docs/reliability.ru.md",
+    "releases/0.1.0.md",
+    "examples/cpi.json",
+    "examples/scheduled_cpi.py",
+    "tests/*.py",
+    "tests/fixtures/*",
+    "tools/benchmark_memory.py",
+    "uv.lock",
+]

@@ -1,0 +1,144 @@
+name: Publish fedstatru
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Reviewed main commit (full SHA)
+        required: true
+        type: string
+      wheel_sha256:
+        description: SHA-256 of the reviewed wheel
+        required: true
+        type: string
+      sdist_sha256:
+        description: SHA-256 of the reviewed source archive
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-fedstatru
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'DenchPokepon/fedstatru' && github.ref == 'refs/heads/main' && github.sha == inputs.commit
+    uses: ./.github/workflows/offline.yml
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.5"
+          python-version: "3.12"
+      - name: Rebuild and compare both files with the reviewed hashes
+        id: package
+        env:
+          WHEEL_SHA: ${{ inputs.wheel_sha256 }}
+          SDIST_SHA: ${{ inputs.sdist_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $WHEEL_SHA =~ ^[0-9a-f]{64}$ && $SDIST_SHA =~ ^[0-9a-f]{64}$ ]]
+          test -f "releases/$version.md"
+          uv build --offline --out-dir dist
+          cd dist
+          test "$(find . -type f ! -name .gitignore | wc -l)" -eq 2
+          printf '%s  %s\n' "$WHEEL_SHA" "fedstatru-$version-py3-none-any.whl" \
+            "$SDIST_SHA" "fedstatru-$version.tar.gz" > SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-info
+          path: |
+            dist/SHA256SUMS.txt
+            releases/${{ steps.package.outputs.version }}.md
+          if-no-files-found: error
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: distributions
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+
+  verify:
+    needs: [build, pypi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-info
+      - name: Check both PyPI hashes and install from the public index
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 10 --max-time 30 \
+            "https://pypi.org/pypi/fedstatru/$VERSION/json" -o metadata.json
+          jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' metadata.json | sort -k2 > published.txt
+          diff -u <(sort -k2 dist/SHA256SUMS.txt) published.txt
+          python3 -m venv smoke
+          smoke/bin/python -m pip install --isolated --no-cache-dir --only-binary=:all: \
+            --index-url https://pypi.org/simple "fedstatru==$VERSION"
+          smoke/bin/python -m pip check
+          smoke/bin/python -I - <<'PY'
+          import os
+          import fedstatru
+          assert fedstatru.__version__ == os.environ["VERSION"]
+          assert fedstatru.catalog("потребительских цен").height > 0
+          assert fedstatru.TimeLimitExceeded().reason is None
+          PY
+
+  github-release:
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: distributions
+          path: dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-info
+      - name: Tag the tested commit and attach the verified files
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum --check --strict SHA256SUMS.txt
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "fedstatru $VERSION" --notes-file "../releases/$VERSION.md" \
+            "fedstatru-$VERSION-py3-none-any.whl" "fedstatru-$VERSION.tar.gz" SHA256SUMS.txt
