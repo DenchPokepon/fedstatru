@@ -11,7 +11,7 @@ uv run ruff check .
 uv run ruff format --check src tests tools examples
 ```
 
-[CI](.github/workflows/offline.yml) builds the wheel and tests it on Ubuntu and Windows with the minimum direct dependencies on Python 3.11 (`httpx==0.28.0`, `polars==1.0.0`) and current dependencies on Python 3.15 (`polars>=2.0`). Verify Python 3.12–3.14, locked dependencies, and Python 3.15 with Polars 2.0.0 before cutting a release.
+On pull requests and pushes to `main`, [CI](.github/workflows/offline.yml) builds the wheel and tests it on Ubuntu and Windows with the minimum direct dependencies on Python 3.11 (`httpx==0.28.0`, `polars==1.0.0`) and current dependencies on Python 3.15 (`polars>=2.0`). Verify Python 3.12–3.14, locked dependencies, and Python 3.15 with Polars 2.0.0 before cutting a release.
 
 CI installs with `uv pip install --only-binary :all:` so users never need a C compiler. All tests run offline against [tests/fixtures](tests/fixtures/README.md) and never contact Fedstat.
 
@@ -49,3 +49,4 @@ Benchmarks run offline on generated Parquet parts in fresh worker processes and 
 2. Update `CHANGELOG.md` and add release notes under `releases/`.
 3. Build with `uv build` and generate `dist/SHA256SUMS-<version>.txt`.
 4. Install the wheel in a clean environment and run the offline catalog smoke check from the release notes.
+5. Wait for CI to pass on the reviewed `main` push. Run [Publish fedstatru](.github/workflows/release.yml) on `main` with the full commit SHA and both reviewed SHA-256 hashes. It checks the CI result and rebuilds both files before publishing.

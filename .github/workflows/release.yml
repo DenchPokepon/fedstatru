@@ -24,16 +24,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
-    if: github.repository == 'DenchPokepon/fedstatru' && github.ref == 'refs/heads/main' && github.sha == inputs.commit
-    uses: ./.github/workflows/offline.yml
-
   build:
-    needs: check
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.package.outputs.version }}
     steps:
+      - name: Require successful CI for the reviewed main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_SHA: ${{ inputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY" != "DenchPokepon/fedstatru" || "$GITHUB_REF" != "refs/heads/main" || "$GITHUB_SHA" != "$REVIEWED_SHA" ]]; then
+            echo "::error::Run this workflow on DenchPokepon/fedstatru main with the full reviewed commit SHA."
+            exit 1
+          fi
+          passed_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/offline.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | select(.status == "completed" and .conclusion == "success") | .head_sha')
+          if [[ "$passed_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::CI must pass on the main push for $GITHUB_SHA before publication."
+            exit 1
+          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
